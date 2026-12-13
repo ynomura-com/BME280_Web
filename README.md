@@ -1,6 +1,6 @@
 # BME280_Web
 
-ESP32 に BME280 / BMP280 を接続し、**温度・湿度・気圧**を同じネットワーク内の他の PC・スマホのブラウザーから確認できる環境モニターです。推移グラフと CSV 出力にも対応しています。Wi-Fi ルーターのない場所でも、**本機が Wi-Fi 親機(アクセスポイント)になって**単独で使えます。
+ESP32 に BME280 / BMP280 / M5Stack ENV III のいずれかを接続し、**温度・湿度・気圧**を同じネットワーク内の他の PC・スマホのブラウザーから確認できる環境モニターです。推移グラフと CSV 出力にも対応しています。Wi-Fi ルーターのない場所でも、**本機が Wi-Fi 親機(アクセスポイント)になって**単独で使えます。
 
 **対応ボード**
 
@@ -15,8 +15,8 @@ PlatformIO(VS Code)でビルドします。ボードごとの違いは I2C ピ�
 - 推移グラフ(温度・湿度・気圧)。外部ライブラリ不要で、インターネットに出られない LAN 内でも動作
 - 表示期間の切り替え(1時間 / 6時間 / 12時間 / 24時間 / すべて)
 - 履歴の CSV ダウンロード(日時は日本時間)
-- BME280 と BMP280 を自動判別(BMP280 の場合、湿度は N/A)
-- I2C アドレス(0x76 / 0x77)を自動検出
+- **センサーを起動時に自動判定**: BME280 / BMP280 / M5Stack ENV III(BMP280 の場合、湿度は N/A)
+- BME280・BMP280 は I2C アドレス(0x76 / 0x77)も自動検出
 - **親機モード**: Wi-Fi ルーターがない場所では、本機がアクセスポイントになり、スマホ・PC から直接接続できる(自動切り替えにも対応)
 - 時刻は NTP で同期。インターネットのない親機モードでは、ブラウザーの時刻で自動設定
 - `esp32-env.local` でのアクセスに対応(mDNS)
@@ -25,10 +25,12 @@ PlatformIO(VS Code)でビルドします。ボードごとの違いは I2C ピ�
 ## 必要なもの
 
 - 対応ボード(上記いずれか)
-- BME280 または BMP280 モジュール(I2C 接続)
+- 次のいずれかのセンサー(I2C 接続)
+  - BME280 または BMP280 モジュール
+  - M5Stack ENV III ユニット(SHT30 + QMP6988)
 - VS Code + PlatformIO
 
-ライブラリ(Adafruit BME280 / BMP280 / Unified Sensor)は PlatformIO が自動でインストールします。
+ライブラリ(Adafruit BME280 / BMP280 / Unified Sensor)は PlatformIO が自動でインストールします。ENV III は専用ライブラリ不要で、本リポジトリ内のドライバー(`src/env3.*`)で動作します。
 
 ## 配線
 
@@ -60,6 +62,19 @@ Grove ポートに接続する場合の初期設定です。
 -DI2C_SDA_PIN=21
 -DI2C_SCL_PIN=22
 ```
+
+### M5Stack ENV III
+
+Grove ケーブルで接続するだけです。ATOM Lite の Grove ポート(G26 / G32)なら、初期設定のまま使えます。MH-ET LIVE では、ENV III の SDA / SCL を GPIO21 / GPIO22 に接続してください。電源は、Grove 接続を前提とした M5Stack ユニットなので、ATOM Lite の Grove ポート(5V)にそのままつなげます。
+
+| センサー | I2C アドレス | 測定項目 |
+|----------|--------------|----------|
+| SHT30 | 0x44 | 温度・湿度 |
+| QMP6988 | 0x70 | 気圧 |
+
+- 温度と湿度は SHT30、気圧は QMP6988 の値を使います。
+- 気圧は海面更正していない値です(BME280 のときと同じです)。
+- ATOM Lite 本体の発熱で温度が高めに出ることがあります。Grove ケーブルを延長するなどして、本体から離して設置してください。
 
 ## 使い方
 
@@ -152,7 +167,7 @@ pio run -e atom-lite-ap -t upload
 | `/history.csv` | 履歴(CSV ダウンロード) |
 | `/settime?t=<UNIX秒>` | 時刻の設定(時刻が未設定のときだけ有効。ページが自動で呼び出します) |
 
-`/api` の例:
+`sensor` には、判定されたセンサー(`BME280` / `BMP280` / `ENV III`)が入ります。`/api` の例:
 
 ```json
 {"sensor":"BME280","temperature":24.31,"humidity":45.20,"pressure":1012.80,"synced":true,"mode":"STA"}
@@ -165,7 +180,7 @@ pio run -e atom-lite-ap -t upload
 - **ビルド時に `include/secrets.h not found` と出る**: `include/secrets.h.example` を `include/secrets.h` にコピーしてください。
 - **親機モードの SSID が見つからない**: シリアルモニターで「親機(アクセスポイント)モードで起動しました」と出ているか確認してください。自動切り替えでは、ルーターへの接続を試す約15秒間は表示されません。
 - **ルーターがある場所なのに親機モードになる**: `secrets.h` の `WIFI_SSID` / `WIFI_PASS` を確認してください。ESP32 は 2.4GHz のみ対応です。
-- **「センサーが見つかりません」と表示される**: 配線と、モジュールの I2C アドレス(0x76 / 0x77)を確認してください。
+- **「センサーが見つかりません」と表示される**: 配線を確認してください。BME280 / BMP280 の場合は、モジュールの I2C アドレス(0x76 / 0x77)も確認してください。ENV III は、SHT30(0x44)と QMP6988(0x70)の両方が見つかったときだけ認識されます。
 - **`.local` で開けない**: Android の一部環境では mDNS が使えません。IP アドレスで直接アクセスしてください。
 - **グラフの時刻が「-◯分」表示になる**: NTP 同期に失敗しています。Wi-Fi のインターネット接続を確認してください。
 - **温度が少し高めに出る**: 基板の自己発熱の影響があります。ESP32 から離して設置すると改善します。
@@ -179,11 +194,16 @@ BME280_Web/
 │   ├── config.h            # ピン・間隔などの設定
 │   └── secrets.h.example   # Wi-Fi・親機モード設定のひな形
 ├── src/
-│   └── main.cpp            # 本体
+│   ├── main.cpp            # 本体
+│   ├── env3.h / env3.cpp   # M5Stack ENV III 用ドライバー(Wire のみ使用)
+│   └── env3_math.h         # ENV III の計算処理(CRC・QMP6988 補正)
 ├── LICENSE
+├── THIRD_PARTY_NOTICES.md  # 第三者ライセンス表記
 └── README.md
 ```
 
 ## ライセンス
 
 [MIT License](LICENSE)
+
+QMP6988 の補正計算は、M5Stack の [M5Unit-ENV](https://github.com/m5stack/M5Unit-ENV)(MIT License)を元に移植しています。詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
