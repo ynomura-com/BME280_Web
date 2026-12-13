@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // BME280_Web - https://github.com/YOUR_NAME/BME280_Web
 //
-// ESP32 + BME280/BMP280 環境モニター Webサーバー(履歴グラフ + CSV出力つき)
+// ESP32 + BME280 / BMP280 / M5Stack ENV III 環境モニター Webサーバー(履歴グラフ + CSV出力つき)
+// センサーは起動時に自動判定します。
 // 対応ボード: MH-ET LIVE (ESP32 MiniKit) / M5Stack ATOM Lite
 // ネットワーク: 親機(ルーター)に接続 / 本機が親機(アクセスポイント)になる / 自動切り替え
 // 設定は include/config.h と include/secrets.h を参照してください。
@@ -16,6 +17,7 @@
 #include <sys/time.h>
 #include <Adafruit_BME280.h>
 #include <Adafruit_BMP280.h>
+#include "env3.h"
 
 // secrets.h を先に読み込む(AP_SSID / AP_PASS が未定義なら config.h の初期値を使う)
 #if __has_include("secrets.h")
@@ -28,9 +30,19 @@
 WebServer server(80);
 Adafruit_BME280 bme;
 Adafruit_BMP280 bmp;
+Env3 env3;   // M5Stack ENV III (SHT30 + QMP6988)
 
-enum SensorType { NONE, IS_BME280, IS_BMP280 };
+enum SensorType { NONE, IS_BME280, IS_BMP280, IS_ENV3 };
 SensorType sensorType = NONE;
+
+const char* sensorName() {
+  switch (sensorType) {
+    case IS_BME280: return "BME280";
+    case IS_BMP280: return "BMP280";
+    case IS_ENV3:   return "ENV III";
+    default:        return "NONE";
+  }
+}
 
 float temperature = NAN;
 float humidity    = NAN;   // BMP280 の場合は NAN
@@ -244,7 +256,7 @@ void handleRoot() {
 void handleApi() {
   String json = "{";
   json += "\"sensor\":\"";
-  json += (sensorType == IS_BME280) ? "BME280" : (sensorType == IS_BMP280 ? "BMP280" : "NONE");
+  json += sensorName();
   json += "\",\"temperature\":" + String(isnan(temperature) ? 0.0f : temperature, 2);
   json += ",\"humidity\":" + (isnan(humidity) ? String("null") : String(humidity, 2));
   json += ",\"pressure\":" + String(isnan(pressure) ? 0.0f : pressure, 2);
@@ -380,6 +392,11 @@ bool initSensor() {
       return true;
     }
   }
+  if (env3.begin(Wire)) {                            // M5Stack ENV III (SHT30 + QMP6988)
+    sensorType = IS_ENV3;
+    Serial.println("ENV III (SHT30 + QMP6988) 検出");
+    return true;
+  }
   return false;
 }
 
@@ -392,6 +409,13 @@ void readSensor() {
     temperature = bmp.readTemperature();
     humidity    = NAN;
     pressure    = bmp.readPressure() / 100.0F;
+  } else if (sensorType == IS_ENV3) {
+    float t, h, p;
+    if (env3.read(t, h, p)) {   // 読み取りに失敗したときは前回の値を保持
+      temperature = t;
+      humidity    = h;
+      pressure    = p;
+    }
   }
 }
 
@@ -444,7 +468,7 @@ void setup() {
 
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
   if (!initSensor()) {
-    Serial.println("センサーが見つかりません。配線とI2Cアドレスを確認してください。");
+    Serial.println("センサーが見つかりません(BME280 / BMP280 / ENV III)。配線を確認してください。");
   } else {
     readSensor();
   }
